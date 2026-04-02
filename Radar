@@ -1,0 +1,157 @@
+radar-app/
+ ├── lib/main.dart
+import 'dart:convert';
+import 'dart:math';
+import 'package:flutter/material.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
+import 'package:audioplayers/audioplayers.dart';
+
+void main() {
+  runApp(const RadarApp());
+}
+
+class RadarApp extends StatelessWidget {
+  const RadarApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: RadarScreen(),
+    );
+  }
+}
+
+class RadarScreen extends StatefulWidget {
+  const RadarScreen({super.key});
+
+  @override
+  State<RadarScreen> createState() => _RadarScreenState();
+}
+
+class _RadarScreenState extends State<RadarScreen>
+    with SingleTickerProviderStateMixin {
+  late AnimationController controller;
+  List targets = [];
+  final player = AudioPlayer();
+
+  final channel = WebSocketChannel.connect(
+    Uri.parse('ws://192.168.4.1:81'),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+
+    controller = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 2),
+    )..repeat();
+
+    channel.stream.listen((message) async {
+      final data = jsonDecode(message);
+
+      if (data["targets"].isNotEmpty) {
+        await player.play(AssetSource('ping.mp3'));
+      }
+
+      setState(() {
+        targets = data["targets"];
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    channel.sink.close();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: AnimatedBuilder(
+        animation: controller,
+        builder: (_, __) {
+          return CustomPaint(
+            painter: RadarPainter(controller.value, targets),
+            size: Size.infinite,
+          );
+        },
+      ),
+    );
+  }
+}
+
+class RadarPainter extends CustomPainter {
+  final double sweep;
+  final List targets;
+
+  RadarPainter(this.sweep, this.targets);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = min(size.width, size.height) / 2 - 20;
+
+    final grid = Paint()
+      ..color = Colors.green.withOpacity(0.2)
+      ..style = PaintingStyle.stroke;
+
+    for (int i = 1; i <= 4; i++) {
+      canvas.drawCircle(center, radius * i / 4, grid);
+    }
+
+    final angle = sweep * 2 * pi;
+
+    final sweepPaint = Paint()
+      ..color = Colors.greenAccent.withOpacity(0.6)
+      ..strokeWidth = 2;
+
+    final end = Offset(
+      center.dx + cos(angle) * radius,
+      center.dy + sin(angle) * radius,
+    );
+
+    canvas.drawLine(center, end, sweepPaint);
+
+    final dot = Paint()..color = Colors.greenAccent;
+
+    for (var t in targets) {
+      double x = t["x"] * 100;
+      double y = t["y"] * 100;
+
+      final pos = Offset(center.dx + x, center.dy + y);
+
+      canvas.drawCircle(pos, 6, dot);
+
+      canvas.drawCircle(
+        pos,
+        10 + (sin(sweep * 10) * 4),
+        dot..style = PaintingStyle.stroke,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+}
+ name: radar_app
+description: Radar App
+version: 1.0.0
+
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  web_socket_channel: ^2.4.0
+  audioplayers: ^5.2.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/ping.mp3
